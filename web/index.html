@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MMO-700 Dashboard</title>
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem("dashboard_theme") ?? "dark";
+  </script>
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="tiles">
+      <estop-status></estop-status>
+      <ur-safety-mode label="UR safety mode" stale-ms="0" topic="/io_and_status_controller/safety_mode"
+                type="ur_dashboard_msgs/msg/SafetyMode" field="mode" enum="SafetyMode"></ur-safety-mode>
+      <ur-robot-mode label="UR robot mode" stale-ms="0" topic="/io_and_status_controller/robot_mode"
+                type="ur_dashboard_msgs/msg/RobotMode" field="mode" enum="RobotMode"></ur-robot-mode>
+      <ros-value label="Battery" topic="/battery_state" type="sensor_msgs/msg/BatteryState"
+                 field="percentage" scale="100" digits="0" round="floor" unit="%"
+                 sub-field="voltage" sub-digits="1" sub-unit="V"
+                 warn-below="30" bad-below="15"></ros-value>
+    </div>
+    <button id="connection-indicator" type="button" data-state="unconfigured">Set connection</button>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="base" class="active">Base</button>
+    <button data-tab="arm">Arm</button>
+    <button data-tab="sensors">Sensors</button>
+    <button data-tab="log">Log</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <section class="panel active" data-panel="base"><p class="placeholder">Base: odometry, drive states, platform lock.</p></section>
+    <section class="panel" data-panel="arm">
+      <div class="cards">
+        <joint-meters label="Joint positions" topic="/joint_states" prefix="ur10e" field="position"
+                      unit="rad" digits="3" throttle="100"
+                      order="shoulder_pan,shoulder_lift,elbow,wrist_1,wrist_2,wrist_3"></joint-meters>
+        <time-plot label="Joint velocities" unit="rad/s" topic="/joint_states" type="sensor_msgs/msg/JointState"
+                   joints="ur10e" field="velocity" window="15" throttle="50"></time-plot>
+        <time-plot label="Joint efforts" unit="N·m" topic="/joint_states" type="sensor_msgs/msg/JointState"
+                   joints="ur10e" field="effort" window="15" throttle="50"></time-plot>
+        <time-plot label="Force" unit="N" topic="/force_torque_sensor_broadcaster/wrench" type="geometry_msgs/msg/WrenchStamped"
+                   fields="wrench.force.x,wrench.force.y,wrench.force.z" labels="x,y,z" window="15" throttle="50"></time-plot>
+        <time-plot label="Torque" unit="N·m" topic="/force_torque_sensor_broadcaster/wrench" type="geometry_msgs/msg/WrenchStamped"
+                   fields="wrench.torque.x,wrench.torque.y,wrench.torque.z" labels="x,y,z" window="15" throttle="50"></time-plot>
+        <time-plot label="VG10 vacuum" unit="%" topic="/vg10/state" type="ros2_vg10_gripper/msg/VacuumState"
+                   fields="a_vacuum,b_vacuum" labels="A,B" min="0" max="100" window="15" throttle="50"></time-plot>
+        <ros-value label="Tool temperature" unit="°C" topic="/io_and_status_controller/tool_data" type="ur_msgs/msg/ToolDataMsg"
+                   field="tool_temperature" digits="1" throttle="50"></ros-value>
+      </div>
+    </section>
+    <section class="panel" data-panel="sensors">
+      <div class="cards">
+        <camera-feed label="Color camera" topic="/camera/camera/color/image_raw/compressed" default-fps="2"></camera-feed>
+        <depth-feed label="Depth camera" topic="/camera/camera/depth/image_rect_raw/compressedDepth" min="0.2" max="4" default-fps="2"></depth-feed>
+      </div>
+    </section>
+    <section class="panel" data-panel="log"><p class="placeholder">Log: /rosout.</p></section>
+    <section class="panel" data-panel="settings">
+      <div class="card settings-card" id="connection-card">
+        <div class="card-title">Connection</div>
+        <p id="connection-status" role="status">No address configured</p>
+        <form class="host disconnected" id="host-form">
+          <button id="host-display" type="button" aria-label="Edit rosbridge host">Set rosbridge host</button>
+          <input id="host" type="text" aria-label="Rosbridge host" placeholder="rosbridge host" required autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button type="submit">Apply</button>
+          <button id="host-cancel" type="button">Cancel</button>
+        </form>
+      </div>
+      <div class="card settings-card">
+        <div class="card-title">Appearance</div>
+        <label class="setting-switch">
+          <span>Light mode</span>
+          <input id="theme-toggle" type="checkbox" role="switch">
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

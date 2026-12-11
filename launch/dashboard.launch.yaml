@@ -1,0 +1,9 @@
+# Starts rosbridge (with rosapi) and serves the dashboard over HTTP.
+#   ros2 launch neo_dashboard dashboard.launch.yaml [http_port:=8080]
+launch:
+  - arg: {name: http_port, default: "8080"}
+  - include:
+      file: "$(find-pkg-share rosbridge_server)/launch/rosbridge_websocket_launch.xml"
+  - executable:
+      cmd: python3 -m http.server $(var http_port) --directory $(find-pkg-share neo_dashboard)/web
+      output: screen

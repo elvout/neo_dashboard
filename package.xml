@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+    <name>neo_dashboard</name>
+    <version>0.1.0</version>
+    <description>Browser dashboard for monitoring and operating the MMO-700, served next to rosbridge.</description>
+
+    <maintainer email="eyy@umich.edu">Elvin Yang</maintainer>
+    <license>BSD-3-Clause</license>
+
+    <buildtool_depend>ament_cmake</buildtool_depend>
+
+    <exec_depend>rosapi</exec_depend>
+    <exec_depend>rosbridge_server</exec_depend>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+</package>
