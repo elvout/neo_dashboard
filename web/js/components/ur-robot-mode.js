@@ -5,8 +5,9 @@
 //
 // The menu offers a hold-to-start sequence (the web version of scripts/UR_START.py)
 // from Power off, Idle, or Running-not-playing, gated on the UR safety mode being
-// Normal, and hold-to-power-off from Idle or Running. Steps wait on the
-// robot_mode topic between transitions.
+// Normal, hold-to-restart-program (stop, then play) while the program is playing,
+// and hold-to-power-off from Idle or Running. Steps wait on the robot_mode topic
+// or poll program_state between transitions.
 
 import { ros } from "../ros.js";
 import { RosEnum } from "./ros-enum.js";
@@ -18,6 +19,7 @@ const TARGET_PROGRAM = new URLSearchParams(location.search).get("program") ?? "n
 const MODE_TIMEOUT_MS = 30000;
 const PLAY_ATTEMPTS = 3;
 const PLAY_VERIFY_MS = 45000; // dashboard_client blocks ~30 s inside a failing play
+const STOP_TIMEOUT_MS = 10000;
 const PROGRAM_STATE = { type: "ur_dashboard_msgs/srv/GetProgramState", timeoutMs: 3000 };
 const WAITING_MODES = [RobotMode.CONFIRM_SAFETY, RobotMode.BOOTING, RobotMode.POWER_ON, RobotMode.BACKDRIVE, RobotMode.UPDATING_FIRMWARE];
 
@@ -69,6 +71,7 @@ class UrRobotMode extends RosEnum {
       afterCall: () => this.pollProgramState(),
       actions: {
         start: (progress) => runSequence(this.startSteps(), progress),
+        restart: (progress) => runSequence(this.restartSteps(), progress),
         power_off: (progress) =>
           runSequence([{ label: `Power off, then wait for robot mode "Power off"`, run: () => dashboardThenWait(this, "power_off", RobotMode.POWER_OFF) }], progress),
       },
@@ -140,6 +143,40 @@ class UrRobotMode extends RosEnum {
     return steps;
   }
 
+  // Restarting the program is needed after dashboard_client restarts before the
+  // arm accepts motion commands again.
+  restartSteps() {
+    const steps = [
+      { label: `Stop program, then wait for program state "Stopped"`, run: () => this.stopProgram() },
+      { label: "Play program", run: (report) => this.playProgram(steps[1], report) },
+    ];
+    return steps;
+  }
+
+  async stopProgram() {
+    await dashboard("stop");
+    const deadline = performance.now() + STOP_TIMEOUT_MS;
+    while (performance.now() < deadline) {
+      if ((await this.readProgramState(deadline - performance.now())) === "STOPPED") return;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`Timed out waiting for program state "Stopped"`);
+  }
+
+  // Polls program_state until dashboard_client answers; it queues calls behind a
+  // blocking one. Returns null on timeout.
+  async readProgramState(timeoutMs) {
+    const deadline = performance.now() + timeoutMs;
+    while (performance.now() < deadline) {
+      try {
+        return (await ros.callService("/dashboard_client/program_state", {}, PROGRAM_STATE)).state.state;
+      } catch {
+        // dashboard_client still blocked; keep waiting
+      }
+    }
+    return null;
+  }
+
   // After a cold boot PolyScope ignores the first play: dashboard_client blocks
   // ~30 s waiting for PLAYING, then reports STOPPED. While it is blocked every
   // dashboard service (including program_state) queues behind it, so verify by
@@ -149,16 +186,7 @@ class UrRobotMode extends RosEnum {
       step.label = attempt === 1 ? "Play program" : `Play program (attempt ${attempt} of ${PLAY_ATTEMPTS})`;
       report();
       await dashboard("play").catch(() => {});
-      const deadline = performance.now() + PLAY_VERIFY_MS;
-      let state = null;
-      while (performance.now() < deadline) {
-        try {
-          state = (await ros.callService("/dashboard_client/program_state", {}, PROGRAM_STATE)).state.state;
-          break;
-        } catch {
-          // dashboard_client still blocked; keep waiting
-        }
-      }
+      const state = await this.readProgramState(PLAY_VERIFY_MS);
       if (state === "PLAYING") return;
       if (state === null) throw new Error("Dashboard server did not respond");
     }
@@ -186,6 +214,9 @@ class UrRobotMode extends RosEnum {
         const list = this.menu.error ? "" : `<ol class="steps">${this.startSteps().map(({ label }) => `<li>${label}</li>`).join("")}</ol>`;
         parts.push(`${list}<hold-button data-action="start">Hold to start arm</hold-button>`);
       }
+    }
+    if (this.value === RobotMode.RUNNING && this.program?.state === "PLAYING") {
+      parts.push(`<hold-button data-action="restart">Hold to restart program</hold-button>`);
     }
     if (this.value === RobotMode.IDLE || this.value === RobotMode.RUNNING) {
       parts.push(`<hold-button class="danger" data-action="power_off">Hold to power off arm</hold-button>`);
